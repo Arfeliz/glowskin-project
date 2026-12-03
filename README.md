@@ -135,6 +135,15 @@ SUPABASE_URL=https://<tu-proyecto>.supabase.co
 SUPABASE_ANON_KEY=<tu-anon-key>
 ```
 
+### Mantener Supabase activo
+
+El workflow `Keep Supabase active` consulta diariamente `/config` en el backend,
+lo que ejecuta una lectura real de la tabla `config` en Supabase. Configura
+`VITE_API_URL` en **GitHub → Settings → Secrets and variables → Actions →
+Variables** con la URL base de la API, incluyendo `/api` (por ejemplo,
+`https://tu-backend.onrender.com/api`). También puedes ejecutarlo manualmente
+desde la pestaña **Actions**.
+
 ---
 
 ## Páginas y funcionalidades
