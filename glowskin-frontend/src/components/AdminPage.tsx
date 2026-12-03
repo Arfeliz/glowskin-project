@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { Product } from "../services/products";
 import {
   loginAdmin,
@@ -6,7 +6,9 @@ import {
   updateProduct as apiUpdateProduct,
   deleteProduct as apiDeleteProduct,
 } from "../services/products";
+import { ApiError } from "../services/api";
 import { updateConfig } from "../services/config";
+import { getAdminHealth } from "../services/health";
 import { useConfig } from "../context/ConfigContext";
 import AdminProductEditPage, { type AdminProduct } from "./AdminProductEditPage";
 
@@ -14,6 +16,7 @@ const STOCK_DEFAULTS = [24, 3, 12, 1, 8, 15, 9, 22];
 const CATEGORIES = ["Skincare", "Cuidado Corporal", "Aromas y Velas", "Suplementos", "Cuidado Masculino"];
 
 type AdminTab = "overview" | "inventory" | "config";
+type AdminHealthStatus = "checking" | "online" | "offline";
 
 interface AdminPageProps {
   products: Product[];
@@ -23,12 +26,25 @@ interface AdminPageProps {
 
 // ── Shared sub-components ────────────────────────────────────────────────────
 
-function FieldLabel({ children }: { children: React.ReactNode }) {
+function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.ReactNode }) {
   return (
-    <label className="text-[10px] font-bold text-primary uppercase tracking-wide ml-1">
+    <label htmlFor={htmlFor} className="text-[10px] font-bold text-primary uppercase tracking-wide ml-1">
       {children}
     </label>
   );
+}
+
+function isValidHttpsUrl(value: string, allowedHosts?: string[]): boolean {
+  if (!value.trim()) return true;
+
+  try {
+    const url = new URL(value.trim());
+    return url.protocol === "https:" && (!allowedHosts || allowedHosts.some(
+      (host) => url.hostname === host || url.hostname.endsWith(`.${host}`)
+    ));
+  } catch {
+    return false;
+  }
 }
 
 // ── Main component ───────────────────────────────────────────────────────────
@@ -52,8 +68,12 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
   );
   const [isNewProduct, setIsNewProduct] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+  const [productDeleteError, setProductDeleteError] = useState("");
   const [productSaveError, setProductSaveError] = useState("");
   const [isSavingProduct, setIsSavingProduct] = useState(false);
+  const [fullEditProduct, setFullEditProduct] = useState<AdminProduct | null>(null);
+  const [adminHealthStatus, setAdminHealthStatus] = useState<AdminHealthStatus>("checking");
 
   // Sync adminProducts when parent reloads from API (render-time update, no effect needed)
   const [prevProducts, setPrevProducts] = useState(products);
@@ -106,7 +126,9 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
     promoCta: configPromoCta,
   });
   const [marketingSaved, setMarketingSaved] = useState(false);
-  const [configError, setConfigError] = useState("");
+  const [waConfigError, setWaConfigError] = useState("");
+  const [socialConfigError, setSocialConfigError] = useState("");
+  const [marketingConfigError, setMarketingConfigError] = useState("");
   const [waSaving, setWaSaving] = useState(false);
   const [socialSaving, setSocialSaving] = useState(false);
   const [marketingSaving, setMarketingSaving] = useState(false);
@@ -132,23 +154,75 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
     setPromoCta(configPromoCta);
   }
 
+  const handleSessionExpired = useCallback(() => {
+    setIsLoggedIn(false);
+    setToken("");
+    setPassword("");
+    setAdminHealthStatus("checking");
+    setAuthError("Tu sesión expiró. Inicia sesión nuevamente.");
+    setFullEditProduct(null);
+    setDeletingId(null);
+  }, []);
+
+  useEffect(() => {
+    if (!isLoggedIn || !token) return;
+
+    let active = true;
+    const checkHealth = async () => {
+      try {
+        await getAdminHealth(token);
+        if (active) setAdminHealthStatus("online");
+      } catch (error: unknown) {
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 401) {
+          handleSessionExpired();
+          return;
+        }
+        setAdminHealthStatus("offline");
+      }
+    };
+
+    void checkHealth();
+    const intervalId = window.setInterval(() => void checkHealth(), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [handleSessionExpired, isLoggedIn, token]);
+
   // Auth
   const handleLogin = () => {
+    if (authLoading) return;
     setAuthLoading(true);
     setAuthError("");
     loginAdmin(email.trim(), password)
       .then((t) => {
         setToken(t);
+        setAdminHealthStatus("checking");
         setIsLoggedIn(true);
       })
-      .catch(() => setAuthError("Usuario o contraseña incorrectos."))
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 401) {
+          setAuthError("Usuario o contraseña incorrectos.");
+        } else if (error instanceof ApiError && error.status === 429) {
+          setAuthError("Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.");
+        } else {
+          setAuthError("No se pudo conectar. Inténtalo nuevamente.");
+        }
+      })
       .finally(() => setAuthLoading(false));
   };
-  const handleLogout = () => { setIsLoggedIn(false); setToken(""); setEmail(""); setPassword(""); };
+  const handleLogout = () => {
+    setIsLoggedIn(false);
+    setToken("");
+    setEmail("");
+    setPassword("");
+    setAuthError("");
+    setDeletingId(null);
+    setAdminHealthStatus("checking");
+  };
 
   // Inventory
-  const [fullEditProduct, setFullEditProduct] = useState<AdminProduct | null>(null);
-
   const openEdit = (p: AdminProduct) => { setProductSaveError(""); setFullEditProduct(p); setIsNewProduct(false); };
   const openAdd = () => {
     setProductSaveError("");
@@ -173,21 +247,38 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
       })
       .catch((error: unknown) => {
         console.error("Error al guardar el producto:", error);
+        if (error instanceof ApiError && error.status === 401) {
+          handleSessionExpired();
+          return;
+        }
         setProductSaveError("No se pudo realizar la operación.");
       })
       .finally(() => setIsSavingProduct(false));
   };
-  const handleDelete = (id: number) => {
-    if (deletingId === id) {
-      apiDeleteProduct(id, token)
-        .then(() => {
-          setAdminProducts((prev) => prev.filter((p) => p.id !== id));
-          onUpdateProducts([]);
-          setDeletingId(null);
-        })
-        .catch(() => setDeletingId(null));
-    } else {
+  const handleDelete = async (id: number) => {
+    if (deletingId !== id) {
       setDeletingId(id);
+      setProductDeleteError("");
+      return;
+    }
+
+    if (isDeletingProduct) return;
+    setIsDeletingProduct(true);
+    setProductDeleteError("");
+    try {
+      await apiDeleteProduct(id, token);
+      setAdminProducts((prev) => prev.filter((p) => p.id !== id));
+      onUpdateProducts([]);
+      setDeletingId(null);
+    } catch (error: unknown) {
+      console.error("Error al eliminar el producto:", error);
+      if (error instanceof ApiError && error.status === 401) {
+        handleSessionExpired();
+        return;
+      }
+      setProductDeleteError("No se pudo eliminar el producto. Inténtalo de nuevo.");
+    } finally {
+      setIsDeletingProduct(false);
     }
   };
 
@@ -205,13 +296,19 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
     <div className="min-h-screen bg-background">
       {/* ── Login gate ── */}
       {!isLoggedIn && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 backdrop-blur-md px-margin-mobile">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="admin-login-title"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 backdrop-blur-md px-margin-mobile"
+        >
           <div
             className="relative w-full max-w-sm bg-surface-container-lowest p-8 rounded-2xl border border-outline-variant/30 space-y-6"
             style={{ boxShadow: "0px 10px 30px rgba(220, 174, 150, 0.18)" }}
           >
             {/* Botón volver — esquina superior derecha */}
             <button
+              type="button"
               onClick={onGoToStore}
               className="absolute top-4 right-4 w-8 h-8 flex items-center justify-center rounded-full text-on-surface-variant hover:text-on-surface hover:bg-surface-container active:scale-90 transition-all"
               aria-label="Volver a la tienda"
@@ -220,31 +317,41 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
             </button>
             <div className="text-center space-y-2">
               <span className="material-symbols-outlined text-primary text-4xl block">lock</span>
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">Acceso Restringido</h2>
+              <h2 id="admin-login-title" className="font-headline-sm text-headline-sm text-on-surface">Acceso Restringido</h2>
               <p className="text-sm text-on-surface-variant">Inicie sesión para gestionar su tienda.</p>
             </div>
-            <div className="space-y-4">
+            <form
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                handleLogin();
+              }}
+            >
               <div className="space-y-1">
-                <FieldLabel>Usuario</FieldLabel>
+                <FieldLabel htmlFor="admin-email">Usuario</FieldLabel>
                 <input
-                  type="text"
+                  id="admin-email"
+                  name="email"
+                  type="email"
                   value={email}
                   autoComplete="username"
+                  required
                   onChange={(e) => { setEmail(e.target.value); setAuthError(""); }}
-                  onKeyDown={(e) => e.key === "Enter" && handleLogin()}
                   placeholder="admin@glowskin.com"
                   className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                 />
               </div>
               <div className="space-y-1">
-                <FieldLabel>Contraseña</FieldLabel>
+                <FieldLabel htmlFor="admin-password">Contraseña</FieldLabel>
                 <div className="relative">
                   <input
+                    id="admin-password"
+                    name="password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     autoComplete="current-password"
+                    required
                     onChange={(e) => { setPassword(e.target.value); setAuthError(""); }}
-                    onKeyDown={(e) => e.key === "Enter" && handleLogin()}
                     placeholder="••••••••"
                     className="w-full pl-4 pr-12 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                   />
@@ -260,15 +367,15 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   </button>
                 </div>
               </div>
-              {authError && <p className="text-xs text-error font-semibold pl-1">{authError}</p>}
-            </div>
-            <button
-              onClick={handleLogin}
-              disabled={authLoading}
-              className="w-full bg-primary text-on-primary py-4 rounded-full font-label-md text-label-md shadow-lg active:scale-95 transition-all disabled:opacity-60"
-            >
-              {authLoading ? "Verificando..." : "Entrar al Panel"}
-            </button>
+              {authError && <p role="alert" className="text-xs text-error font-semibold pl-1">{authError}</p>}
+              <button
+                type="submit"
+                disabled={authLoading}
+                className="w-full bg-primary text-on-primary py-4 rounded-full font-label-md text-label-md shadow-lg active:scale-95 transition-all disabled:opacity-60"
+              >
+                {authLoading ? "Verificando..." : "Entrar al Panel"}
+              </button>
+            </form>
           </div>
         </div>
       )}
@@ -302,11 +409,37 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
 
       {/* ── Tab bar (only when logged in) ── */}
       {isLoggedIn && (
-        <div className="fixed top-14 sm:top-16 w-full z-40 bg-surface border-b border-outline-variant/30 flex">
+        <div
+          role="tablist"
+          aria-label="Secciones de administración"
+          className="fixed top-14 sm:top-16 w-full z-40 bg-surface border-b border-outline-variant/30 flex"
+        >
           {TABS.map((tab) => (
             <button
               key={tab.id}
+              id={`admin-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
+              aria-controls={`admin-panel-${tab.id}`}
+              tabIndex={activeTab === tab.id ? 0 : -1}
               onClick={() => setActiveTab(tab.id)}
+              onKeyDown={(event) => {
+                const currentIndex = TABS.findIndex((item) => item.id === tab.id);
+                let nextIndex: number | null = null;
+                if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % TABS.length;
+                if (event.key === "ArrowLeft") nextIndex = (currentIndex - 1 + TABS.length) % TABS.length;
+                if (event.key === "Home") nextIndex = 0;
+                if (event.key === "End") nextIndex = TABS.length - 1;
+                if (nextIndex !== null) {
+                  event.preventDefault();
+                  const nextTab = TABS[nextIndex];
+                  if (nextTab) {
+                    setActiveTab(nextTab.id);
+                    document.getElementById(`admin-tab-${nextTab.id}`)?.focus();
+                  }
+                }
+              }}
               className={`flex-1 flex flex-col items-center justify-center py-2 gap-0.5 transition-colors ${
                 activeTab === tab.id
                   ? "text-primary border-b-2 border-primary"
@@ -327,21 +460,45 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
 
       {/* ── Main content ── */}
       <main
+        aria-hidden={!isLoggedIn}
+        inert={!isLoggedIn}
         className={`px-margin-mobile max-w-lg mx-auto pb-32 ${
           isLoggedIn ? "pt-28 sm:pt-32" : "pt-20 sm:pt-24 blur-sm pointer-events-none select-none"
         }`}
       >
 
         {/* ═══ OVERVIEW ═══ */}
-        {(!isLoggedIn || activeTab === "overview") && (
-          <div className="space-y-stack-lg">
+        <div
+          id="admin-panel-overview"
+          role="tabpanel"
+          aria-labelledby="admin-tab-overview"
+          tabIndex={0}
+          hidden={isLoggedIn && activeTab !== "overview"}
+          className="space-y-stack-lg"
+        >
             <section className="rounded-2xl border border-outline-variant/30 bg-surface-container-lowest p-5 shadow-[0_8px_24px_rgba(19,17,16,0.04)]">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <p className="text-[10px] uppercase tracking-[0.22em] text-on-surface-variant">Dashboard</p>
                   <h2 className="mt-1 font-headline-sm text-headline-sm text-on-surface">Gestión de tienda</h2>
                 </div>
-                <span className="rounded-full bg-primary/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">Online</span>
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className={`rounded-full px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] ${
+                    adminHealthStatus === "online"
+                      ? "bg-primary/10 text-primary"
+                      : adminHealthStatus === "offline"
+                        ? "bg-error-container text-error"
+                        : "bg-surface-container text-on-surface-variant"
+                  }`}
+                >
+                  {adminHealthStatus === "online"
+                    ? "Online"
+                    : adminHealthStatus === "offline"
+                      ? "Sin conexión"
+                      : "Comprobando"}
+                </span>
               </div>
               <p className="mt-3 font-body-md text-on-surface-variant">Control del catálogo, stock y contacto de la marca.</p>
             </section>
@@ -415,12 +572,17 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                 </button>
               </div>
             </section>
-          </div>
-        )}
+        </div>
 
         {/* ═══ INVENTORY ═══ */}
-        {isLoggedIn && activeTab === "inventory" && (
-          <div className="space-y-stack-md">
+        <div
+          id="admin-panel-inventory"
+          role="tabpanel"
+          aria-labelledby="admin-tab-inventory"
+          tabIndex={0}
+          hidden={!isLoggedIn || activeTab !== "inventory"}
+          className="space-y-stack-md"
+        >
             <div className="flex justify-between items-center">
               <h2 className="font-headline-sm text-headline-sm text-on-surface">Inventario</h2>
               <button
@@ -483,6 +645,8 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                       </button>
                       <button
                         onClick={() => handleDelete(item.id)}
+                        disabled={isDeletingProduct}
+                        aria-busy={isDeletingProduct && deletingId === item.id}
                         className={`w-8 h-8 flex items-center justify-center rounded-full active:scale-90 transition-all ${
                           deletingId === item.id
                             ? "bg-error text-on-error"
@@ -498,8 +662,23 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   </div>
                   {deletingId === item.id && (
                     <div className="flex items-center justify-between bg-error-container/40 px-4 py-2 border-t border-error/20">
-                      <span className="text-xs text-error font-medium">¿Eliminar "{item.name}"?</span>
-                      <button onClick={() => setDeletingId(null)} className="text-xs text-on-surface-variant underline ml-4">
+                      <div className="min-w-0">
+                        <span className="text-xs text-error font-medium">
+                          {isDeletingProduct ? "Eliminando..." : `¿Eliminar "${item.name}"?`}
+                        </span>
+                        {productDeleteError && (
+                          <p role="alert" className="mt-1 text-xs text-error">{productDeleteError}</p>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeletingProduct}
+                        onClick={() => {
+                          setDeletingId(null);
+                          setProductDeleteError("");
+                        }}
+                        className="text-xs text-on-surface-variant underline ml-4 disabled:opacity-50"
+                      >
                         Cancelar
                       </button>
                     </div>
@@ -517,12 +696,17 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                 </div>
               )}
             </div>
-          </div>
-        )}
+        </div>
 
         {/* ═══ CONFIG ═══ */}
-        {isLoggedIn && activeTab === "config" && (
-          <div className="space-y-stack-lg">
+        <div
+          id="admin-panel-config"
+          role="tabpanel"
+          aria-labelledby="admin-tab-config"
+          tabIndex={0}
+          hidden={!isLoggedIn || activeTab !== "config"}
+          className="space-y-stack-lg"
+        >
             <h2 className="font-headline-sm text-headline-sm text-on-surface">Configuración</h2>
 
             {/* WhatsApp */}
@@ -535,23 +719,36 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                 Número al que llegarán los pedidos del carrito. Los clientes verán la lista de productos al abrir el chat.
               </p>
               <div className="space-y-1">
-                <FieldLabel>Número de WhatsApp</FieldLabel>
+                <FieldLabel htmlFor="whatsapp-phone">Número de WhatsApp</FieldLabel>
                 <input
+                  id="whatsapp-phone"
                   type="tel"
+                  inputMode="numeric"
+                  maxLength={15}
                   value={waPhone}
-                  onChange={(e) => setWaPhone(e.target.value.replace(/\D/g, ""))}
+                  aria-invalid={Boolean(waConfigError)}
+                  aria-describedby={waConfigError ? "whatsapp-error" : "whatsapp-help"}
+                  onChange={(e) => {
+                    setWaPhone(e.target.value.replace(/\D/g, ""));
+                    setWaSaved(false);
+                    setWaConfigError("");
+                  }}
                   placeholder="ej. 5491112345678"
                   className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                 />
-                <p className="text-[11px] text-on-surface-variant pl-1">
+                <p id="whatsapp-help" className="text-[11px] text-on-surface-variant pl-1">
                   Solo dígitos con código de país (sin + ni espacios). Argentina: <span className="font-semibold">549</span> + cód. área + número.
                 </p>
               </div>
               <button
                 onClick={() => {
                   const clean = waPhone.replace(/\D/g, "");
+                  if (!/^[1-9]\d{7,14}$/.test(clean)) {
+                    setWaConfigError("Ingresa un número internacional válido de 8 a 15 dígitos.");
+                    return;
+                  }
                   setWaPhone(clean);
-                  setConfigError("");
+                  setWaConfigError("");
                   setWaSaving(true);
                   updateConfig({ wa_phone: clean }, token)
                     .then(() => {
@@ -561,16 +758,20 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                     })
                     .catch((error: unknown) => {
                       console.error("Error al guardar el teléfono:", error);
-                      setConfigError("No se pudo realizar la operación.");
+                      if (error instanceof ApiError && error.status === 401) {
+                        handleSessionExpired();
+                        return;
+                      }
+                      setWaConfigError("No se pudo guardar el número. Inténtalo de nuevo.");
                     })
                     .finally(() => setWaSaving(false));
                 }}
-                  disabled={waSaving}
+                disabled={waSaving}
                 className="w-full bg-primary text-on-primary py-3 rounded-full font-label-md text-label-md shadow-lg active:scale-[0.98] transition-all"
               >
                 {waSaving ? "Guardando..." : waSaved ? "¡Guardado!" : "Guardar Número"}
               </button>
-              {configError && <p role="alert" className="text-sm text-error">{configError}</p>}
+              {waConfigError && <p id="whatsapp-error" role="alert" className="text-sm text-error">{waConfigError}</p>}
             </section>
 
             {/* Social links */}
@@ -581,27 +782,47 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
               </div>
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <FieldLabel>Instagram</FieldLabel>
+                  <FieldLabel htmlFor="instagram-url">Instagram</FieldLabel>
                   <input
-                    type="text"
+                    id="instagram-url"
+                    type="url"
                     value={igLink}
-                    onChange={(e) => setIgLink(e.target.value)}
+                    aria-invalid={Boolean(socialConfigError)}
+                    aria-describedby={socialConfigError ? "social-error" : undefined}
+                    onChange={(e) => {
+                      setIgLink(e.target.value);
+                      setSocialSaved(false);
+                      setSocialConfigError("");
+                    }}
+                    placeholder="https://www.instagram.com/tu-cuenta/"
                     className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                   />
                 </div>
                 <div className="space-y-1">
-                  <FieldLabel>TikTok</FieldLabel>
+                  <FieldLabel htmlFor="tiktok-url">TikTok</FieldLabel>
                   <input
-                    type="text"
+                    id="tiktok-url"
+                    type="url"
                     value={ttLink}
-                    onChange={(e) => setTtLink(e.target.value)}
+                    aria-invalid={Boolean(socialConfigError)}
+                    aria-describedby={socialConfigError ? "social-error" : undefined}
+                    onChange={(e) => {
+                      setTtLink(e.target.value);
+                      setSocialSaved(false);
+                      setSocialConfigError("");
+                    }}
+                    placeholder="https://www.tiktok.com/@tu-cuenta"
                     className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                   />
                 </div>
               </div>
               <button
                 onClick={() => {
-                  setConfigError("");
+                  if (!isValidHttpsUrl(igLink, ["instagram.com"]) || !isValidHttpsUrl(ttLink, ["tiktok.com"])) {
+                    setSocialConfigError("Ingresa URLs HTTPS válidas de Instagram y TikTok.");
+                    return;
+                  }
+                  setSocialConfigError("");
                   setSocialSaving(true);
                   updateConfig({ instagram_url: igLink.trim(), tiktok_url: ttLink.trim() }, token)
                     .then((savedConfig) => {
@@ -611,7 +832,11 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                     })
                     .catch((error: unknown) => {
                       console.error("Error al guardar los enlaces sociales:", error);
-                      setConfigError("No se pudo realizar la operación.");
+                      if (error instanceof ApiError && error.status === 401) {
+                        handleSessionExpired();
+                        return;
+                      }
+                      setSocialConfigError("No se pudieron guardar los enlaces. Inténtalo de nuevo.");
                     })
                     .finally(() => setSocialSaving(false));
                 }}
@@ -620,7 +845,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
               >
                 {socialSaving ? "Guardando..." : socialSaved ? "¡Guardado!" : "Guardar enlaces"}
               </button>
-              {configError && <p role="alert" className="text-sm text-error">{configError}</p>}
+              {socialConfigError && <p id="social-error" role="alert" className="text-sm text-error">{socialConfigError}</p>}
             </section>
 
             {/* Marketing / Offers */}
@@ -632,8 +857,9 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
 
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <FieldLabel>Badge / oferta</FieldLabel>
+                  <FieldLabel htmlFor="promo-badge">Badge / oferta</FieldLabel>
                   <input
+                    id="promo-badge"
                     type="text"
                     value={promoBadge}
                     onChange={(e) => setPromoBadge(e.target.value)}
@@ -641,8 +867,9 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   />
                 </div>
                 <div className="space-y-1">
-                  <FieldLabel>Título del banner</FieldLabel>
+                  <FieldLabel htmlFor="promo-title">Título del banner</FieldLabel>
                   <input
+                    id="promo-title"
                     type="text"
                     value={promoTitle}
                     onChange={(e) => setPromoTitle(e.target.value)}
@@ -650,8 +877,9 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   />
                 </div>
                 <div className="space-y-1">
-                  <FieldLabel>Texto secundario</FieldLabel>
+                  <FieldLabel htmlFor="promo-subtitle">Texto secundario</FieldLabel>
                   <textarea
+                    id="promo-subtitle"
                     value={promoSubtitle}
                     onChange={(e) => setPromoSubtitle(e.target.value)}
                     rows={3}
@@ -659,17 +887,25 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   />
                 </div>
                 <div className="space-y-1">
-                  <FieldLabel>URL de imagen del banner</FieldLabel>
+                  <FieldLabel htmlFor="banner-image-url">URL de imagen del banner</FieldLabel>
                   <input
+                    id="banner-image-url"
                     type="url"
                     value={bannerImageUrl}
-                    onChange={(e) => setBannerImageUrl(e.target.value)}
+                    aria-invalid={Boolean(marketingConfigError)}
+                    aria-describedby={marketingConfigError ? "marketing-error" : undefined}
+                    onChange={(e) => {
+                      setBannerImageUrl(e.target.value);
+                      setMarketingSaved(false);
+                      setMarketingConfigError("");
+                    }}
                     className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
                   />
                 </div>
                 <div className="space-y-1">
-                  <FieldLabel>Texto del botón</FieldLabel>
+                  <FieldLabel htmlFor="promo-cta">Texto del botón</FieldLabel>
                   <input
+                    id="promo-cta"
                     type="text"
                     value={promoCta}
                     onChange={(e) => setPromoCta(e.target.value)}
@@ -680,7 +916,11 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
 
               <button
                 onClick={() => {
-                  setConfigError("");
+                  if (!isValidHttpsUrl(bannerImageUrl)) {
+                    setMarketingConfigError("Ingresa una URL HTTPS válida para la imagen del banner.");
+                    return;
+                  }
+                  setMarketingConfigError("");
                   setMarketingSaving(true);
                   updateConfig(
                     {
@@ -705,7 +945,11 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                     })
                     .catch((error: unknown) => {
                       console.error("Error al guardar la promoción:", error);
-                      setConfigError("No se pudo realizar la operación.");
+                      if (error instanceof ApiError && error.status === 401) {
+                        handleSessionExpired();
+                        return;
+                      }
+                      setMarketingConfigError("No se pudo guardar el banner. Inténtalo de nuevo.");
                     })
                     .finally(() => setMarketingSaving(false));
                 }}
@@ -714,7 +958,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
               >
                 {marketingSaving ? "Guardando..." : marketingSaved ? "¡Guardado!" : "Guardar ofertas y banner"}
               </button>
-              {configError && <p role="alert" className="text-sm text-error">{configError}</p>}
+              {marketingConfigError && <p id="marketing-error" role="alert" className="text-sm text-error">{marketingConfigError}</p>}
             </section>
 
             {/* Session */}
@@ -724,7 +968,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                 <h3 className="font-label-md text-label-md text-on-surface uppercase tracking-widest">Sesión</h3>
               </div>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Las credenciales se gestionan en <code className="bg-surface-container-high px-1 rounded text-primary">AdminPage.tsx</code>. Conecta un backend con auth segura antes de producción.
+                La autenticación se valida en el backend. La sesión se cierra automáticamente cuando el token expira (8 horas).
               </p>
               <button
                 onClick={handleLogout}
@@ -734,8 +978,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                 Cerrar sesión
               </button>
             </section>
-          </div>
-        )}
+        </div>
       </main>
 
       {/* ── Full-page product editor ── */}
@@ -749,6 +992,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
             saveError={productSaveError}
             onSave={handleSaveProduct}
             onClose={() => setFullEditProduct(null)}
+            onSessionExpired={handleSessionExpired}
           />
         </div>
       )}

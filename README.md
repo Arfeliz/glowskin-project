@@ -132,7 +132,10 @@ VITE_API_URL=http://localhost:3001/api
 ```env
 PORT=3001
 SUPABASE_URL=https://<tu-proyecto>.supabase.co
-SUPABASE_ANON_KEY=<tu-anon-key>
+SUPABASE_SERVICE_ROLE_KEY=<tu-service-role-key>
+ADMIN_EMAIL=<correo-del-administrador>
+ADMIN_PASSWORD=<contraseña-segura>
+JWT_SECRET=<secreto-aleatorio-largo>
 ```
 
 ### Mantener Supabase activo
@@ -194,12 +197,9 @@ El panel **no aparece en la navegación pública**. Se accede de dos formas:
 2. **Enlace en el footer** (desktop): enlace discreto "Admin" junto al copyright
 
 ### Login
-- Usuario: `admin@glowskin.com`
-- Contraseña: `gloowskin2025`
+- Usuario y contraseña: los valores configurados en `ADMIN_EMAIL` y `ADMIN_PASSWORD` en el backend.
 - Toggle de visibilidad en el campo de contraseña
-- El dashboard queda borroso e inactivo hasta autenticarse
-
-> ⚠️ **IMPORTANTE**: Estas son credenciales de demostración en el frontend. Antes de poner en producción, implementar autenticación real con el backend (JWT, Supabase Auth, etc.).
+- El backend emite un token JWT con duración de 8 horas y limita los intentos fallidos de inicio de sesión.
 
 ### Dashboard — Pestaña Resumen
 - Ventas totales del mes
@@ -251,8 +251,9 @@ Los cambios se sincronizan inmediatamente en toda la tienda al guardar.
 
 ## Notas de seguridad
 
-- Las credenciales de admin están hardcodeadas en el frontend **solo para prototipado**. En producción deben gestionarse mediante el backend con autenticación segura (tokens JWT, Supabase Auth, etc.).
-- Los datos del catálogo viven en el estado de React (en memoria). Para persistencia real, conectar los endpoints del backend con Supabase.
+- Las credenciales de administración y `JWT_SECRET` deben configurarse como variables seguras del backend; nunca incluyas `SUPABASE_SERVICE_ROLE_KEY` en el frontend.
+- El límite de intentos de inicio de sesión usa memoria local del proceso. Si se despliegan varias instancias del backend, configura un store compartido para conservar el límite entre instancias.
+- El catálogo se carga mediante la API y sus cambios se guardan en Supabase.
 - El backend incluye configuración de CORS; ajustar los orígenes permitidos antes de desplegar.
 
 ---

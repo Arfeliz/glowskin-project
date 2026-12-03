@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+import { apiFetch } from "./api";
 
 export interface Product {
   id: number;
@@ -14,16 +14,6 @@ export interface Product {
   benefitPoints?: string[];
   ingredients?: { name: string; desc: string }[];
   usageSteps?: string[];
-}
-
-async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, options);
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: res.statusText })) as { error?: string };
-    throw new Error(err.error ?? res.statusText);
-  }
-  if (res.status === 204) return undefined as T;
-  return res.json() as Promise<T>;
 }
 
 export async function getProducts(): Promise<Product[]> {

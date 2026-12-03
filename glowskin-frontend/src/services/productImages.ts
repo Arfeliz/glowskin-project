@@ -1,4 +1,4 @@
-const API_BASE = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+import { apiFetch } from "./api";
 
 export interface ProductImage {
   path: string;
@@ -7,20 +7,9 @@ export interface ProductImage {
 }
 
 async function imageRequest<T>(path: string, token: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}/images${path}`, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...options?.headers,
-    },
-  });
-
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({ error: response.statusText })) as { error?: string };
-    throw new Error(body.error ?? response.statusText);
-  }
-  if (response.status === 204) return undefined as T;
-  return response.json() as Promise<T>;
+  const headers = new Headers(options?.headers);
+  headers.set("Authorization", `Bearer ${token}`);
+  return apiFetch<T>(`/images${path}`, { ...options, headers });
 }
 
 export function getProductImages(token: string): Promise<ProductImage[]> {

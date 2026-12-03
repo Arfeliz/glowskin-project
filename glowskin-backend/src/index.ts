@@ -5,11 +5,16 @@ import productRoutes from "./routes/productRoutes";
 import authRoutes from "./routes/authRoutes";
 import configRoutes from "./routes/configRoutes";
 import imageRoutes from "./routes/imageRoutes";
+import { getDependencyHealth } from "./controllers/healthController";
+import { requireAdmin } from "./middleware/auth";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
+
+// Render places one trusted reverse proxy in front of this service.
+app.set("trust proxy", 1);
 
 // ── Middleware ────────────────────────────────────────────────────────────────
 // CORS_ORIGIN admite varias URLs separadas por coma (ej. producción + localhost)
@@ -37,6 +42,7 @@ app.use("/api/products", productRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/config", configRoutes);
 app.use("/api/images", imageRoutes);
+app.get("/api/health/dependencies", requireAdmin, getDependencyHealth);
 
 // ── Health check ──────────────────────────────────────────────────────────────
 app.get("/api/health", (_req, res) => {

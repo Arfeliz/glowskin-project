@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ApiError } from "../services/api";
 import type { Product } from "../services/products";
 import {
   deleteProductImage,
@@ -22,6 +23,7 @@ interface AdminProductEditPageProps {
   saveError: string;
   onSave: (p: AdminProduct) => void;
   onClose: () => void;
+  onSessionExpired: () => void;
 }
 
 // ── Small helpers ────────────────────────────────────────────────────────────
@@ -66,6 +68,7 @@ export default function AdminProductEditPage({
   saveError,
   onSave,
   onClose,
+  onSessionExpired,
 }: AdminProductEditPageProps) {
   const [form, setForm] = useState<AdminProduct>({
     ingredients: isNewProduct ? [] : product.ingredients ?? [
@@ -94,10 +97,15 @@ export default function AdminProductEditPage({
       .then((data) => { if (active) setImages(data); })
       .catch((error: unknown) => {
         console.error("Error al cargar la biblioteca de imágenes:", error);
-        if (active) setImageError("No se pudo realizar la operación.");
+        if (!active) return;
+        if (error instanceof ApiError && error.status === 401) {
+          onSessionExpired();
+          return;
+        }
+        setImageError("No se pudo realizar la operación.");
       });
     return () => { active = false; };
-  }, [token]);
+  }, [onSessionExpired, token]);
 
   const set = <K extends keyof AdminProduct>(key: K, value: AdminProduct[K]) =>
     setForm((f) => ({ ...f, [key]: value }));
@@ -123,6 +131,10 @@ export default function AdminProductEditPage({
       setImageStatus("Imagen agregada a la galería. Guarda el producto para aplicar el cambio.");
     } catch (error) {
       console.error("Error al subir la imagen:", error);
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionExpired();
+        return;
+      }
       setImageError("No se pudo realizar la operación.");
     } finally {
       setImageBusy(false);
@@ -144,6 +156,10 @@ export default function AdminProductEditPage({
       setImageStatus("Imagen eliminada de la biblioteca.");
     } catch (error) {
       console.error("Error al borrar la imagen:", error);
+      if (error instanceof ApiError && error.status === 401) {
+        onSessionExpired();
+        return;
+      }
       setImageError("No se pudo realizar la operación.");
     } finally {
       setImageBusy(false);
