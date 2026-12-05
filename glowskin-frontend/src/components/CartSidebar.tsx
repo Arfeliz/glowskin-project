@@ -1,4 +1,5 @@
 import { useCart } from "../context/CartContext";
+import { formatProductPrice } from "../services/products";
 
 interface CartSidebarProps {
   isOpen: boolean;
@@ -6,7 +7,7 @@ interface CartSidebarProps {
 }
 
 export default function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
-  const { items, removeItem, total, sendToWhatsApp } = useCart();
+  const { items, removeItem, currencyTotals, sendToWhatsApp } = useCart();
 
   return (
     <>
@@ -54,11 +55,11 @@ export default function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
                     {item.name}
                   </p>
                   <p className="font-body-md text-xs text-on-surface-variant">
-                    ${item.price.toFixed(2)} x {item.quantity}
+                    {formatProductPrice(item.price, item.currency)} x {item.quantity}
                   </p>
                 </div>
                 <p className="font-body-md text-sm font-semibold text-on-surface mx-3">
-                  ${(item.price * item.quantity).toFixed(2)}
+                  {formatProductPrice(item.price * item.quantity, item.currency)}
                 </p>
                 <button
                   onClick={() => removeItem(item.id)}
@@ -75,9 +76,13 @@ export default function CartSidebar({ isOpen, onClose }: CartSidebarProps) {
         <div className="flex-shrink-0 p-4 border-t border-outline-variant bg-surface space-y-3">
           <div className="flex justify-between items-center">
             <span className="font-body-md font-semibold text-on-surface">Total</span>
-            <span className="font-headline-sm text-headline-sm text-primary">
-              ${total.toFixed(2)}
-            </span>
+            <div className="text-right font-headline-sm text-headline-sm text-primary">
+              {currencyTotals.length > 0
+                ? currencyTotals.map(({ currency, total }) => (
+                    <div key={currency}>{formatProductPrice(total, currency)}</div>
+                  ))
+                : formatProductPrice(0)}
+            </div>
           </div>
           <button
             onClick={sendToWhatsApp}

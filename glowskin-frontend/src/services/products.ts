@@ -1,9 +1,13 @@
 import { apiFetch } from "./api";
 
+export const PRODUCT_CURRENCIES = ["USD", "EUR", "DOP"] as const;
+export type ProductCurrency = (typeof PRODUCT_CURRENCIES)[number];
+
 export interface Product {
   id: number;
   name: string;
   price: number;
+  currency?: ProductCurrency;
   image: string;
   images?: string[];
   alt: string;
@@ -14,6 +18,24 @@ export interface Product {
   benefitPoints?: string[];
   ingredients?: { name: string; desc: string }[];
   usageSteps?: string[];
+}
+
+export function formatProductPrice(price: number, currency: ProductCurrency = "USD"): string {
+  return new Intl.NumberFormat("es-DO", {
+    style: "currency",
+    currency,
+  }).format(price);
+}
+
+export function getCurrencyTotals(
+  items: readonly { price: number; quantity: number; currency?: ProductCurrency }[],
+): { currency: ProductCurrency; total: number }[] {
+  const totals = new Map<ProductCurrency, number>();
+  for (const item of items) {
+    const currency = item.currency ?? "USD";
+    totals.set(currency, (totals.get(currency) ?? 0) + item.price * item.quantity);
+  }
+  return Array.from(totals, ([currency, total]) => ({ currency, total }));
 }
 
 export async function getProducts(): Promise<Product[]> {

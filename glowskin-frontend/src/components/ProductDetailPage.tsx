@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Product } from "../services/products";
+import { formatProductPrice, type Product } from "../services/products";
 import { DEFAULT_PRODUCT_BENEFIT_POINTS, DEFAULT_PRODUCT_DESCRIPTION } from "./productContent";
 
 // ─── Accordion ────────────────────────────────────────────────────────────────
@@ -208,7 +208,7 @@ export default function ProductDetailPage({
             {product.name}
           </h1>
           <p className="text-primary font-headline-sm text-headline-sm">
-            ${product.price.toFixed(2)}
+            {formatProductPrice(product.price, product.currency)}
           </p>
         </div>
 
@@ -288,7 +288,7 @@ export default function ProductDetailPage({
                     />
                   </div>
                   <h4 className="font-label-md text-label-md text-on-surface truncate">{rel.name}</h4>
-                  <p className="text-primary font-label-sm">${rel.price.toFixed(2)}</p>
+                  <p className="text-primary font-label-sm">{formatProductPrice(rel.price, rel.currency)}</p>
                 </div>
               ))}
             </div>

@@ -1,7 +1,10 @@
+import { formatProductPrice, type ProductCurrency } from "../services/products";
+
 interface ProductCardProps {
   id: number;
   name: string;
   price: number;
+  currency?: ProductCurrency;
   image: string;
   alt: string;
   category?: string;
@@ -15,6 +18,7 @@ export default function ProductCard({
   id,
   name,
   price,
+  currency,
   image,
   alt,
   category,
@@ -74,7 +78,7 @@ export default function ProductCard({
       <div className="px-0.5">
         <p className="font-headline-sm text-base sm:text-[17px] leading-snug text-on-surface line-clamp-1 group-hover:text-primary transition-colors duration-300">{name}</p>
         <div className="flex items-center justify-between mt-0.5">
-          <p className="font-body-md text-sm sm:text-base font-semibold text-primary">${price.toFixed(2)}</p>
+          <p className="font-body-md text-sm sm:text-base font-semibold text-primary">{formatProductPrice(price, currency)}</p>
           <button
             onClick={(e) => { e.stopPropagation(); onSelect?.(); }}
             className="hidden sm:inline-flex items-center gap-1 text-label-sm text-on-surface-variant hover:text-primary transition-colors opacity-0 group-hover:opacity-100 duration-300"

@@ -1,5 +1,9 @@
 import { useState, type FormEvent } from "react";
-import type { Product } from "../services/products";
+import {
+  formatProductPrice,
+  getCurrencyTotals,
+  type Product,
+} from "../services/products";
 import { useConfig } from "../context/ConfigContext";
 
 interface WishlistPageProps {
@@ -22,20 +26,23 @@ export default function WishlistPage({ products, items: wishlistItems, onQuantit
     return product ? [{ ...product, quantity: entry.quantity }] : [];
   });
   const totalQuantity = items.reduce((sum, item) => sum + item.quantity, 0);
-  const total = items.reduce((sum, item) => sum + item.price * item.quantity, 0);
+  const currencyTotals = getCurrencyTotals(items);
 
   const handleSendToWhatsApp = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!customerName.trim() || !customerPhone.trim() || items.length === 0) return;
 
     const lines = items.map((item) =>
-      `- ${item.name} | Cantidad: ${item.quantity} | Precio unitario: $${item.price.toFixed(2)} | Subtotal: $${(item.price * item.quantity).toFixed(2)}`
+      `- ${item.name} | Cantidad: ${item.quantity} | Precio unitario: ${formatProductPrice(item.price, item.currency)} | Subtotal: ${formatProductPrice(item.price * item.quantity, item.currency)}`
     );
+    const totals = currencyTotals
+      .map(({ currency, total }) => formatProductPrice(total, currency))
+      .join("\n");
     const message = encodeURIComponent(
       `Hola, me interesa hacer un pedido en GlowSkin.\n\n` +
       `Datos del cliente:\nNombre: ${customerName.trim()}\nTeléfono: ${customerPhone.trim()}\n\n` +
       `Productos:\n${lines.join("\n")}\n\n` +
-      `Total estimado: $${total.toFixed(2)}`
+      `Total estimado por divisa:\n${totals}`
     );
     const url = waPhone
       ? `https://wa.me/${waPhone}?text=${message}`
@@ -95,8 +102,8 @@ export default function WishlistPage({ products, items: wishlistItems, onQuantit
 
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="text-xs text-on-surface-variant">${item.price.toFixed(2)} c/u</p>
-                      <p className="font-body-md font-bold text-primary">Subtotal: ${(item.price * item.quantity).toFixed(2)}</p>
+                      <p className="text-xs text-on-surface-variant">{formatProductPrice(item.price, item.currency)} c/u</p>
+                      <p className="font-body-md font-bold text-primary">Subtotal: {formatProductPrice(item.price * item.quantity, item.currency)}</p>
                     </div>
                     <div className="flex items-center gap-2 rounded-full border border-outline-variant px-2 py-1">
                       <button
@@ -137,7 +144,11 @@ export default function WishlistPage({ products, items: wishlistItems, onQuantit
               </div>
               <div className="border-t border-outline-variant pt-3 mt-3 flex justify-between items-center">
                 <span className="font-headline-sm text-headline-sm text-on-surface">Total del pedido</span>
-                <span className="font-headline-sm text-headline-sm text-primary font-bold">${total.toFixed(2)}</span>
+                <span className="font-headline-sm text-headline-sm text-primary font-bold text-right">
+                  {currencyTotals.map(({ currency, total }) => (
+                    <span key={currency} className="block">{formatProductPrice(total, currency)}</span>
+                  ))}
+                </span>
               </div>
             </div>
 

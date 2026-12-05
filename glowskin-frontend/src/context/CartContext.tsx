@@ -1,10 +1,16 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useConfig } from "./ConfigContext";
+import {
+  formatProductPrice,
+  getCurrencyTotals,
+  type ProductCurrency,
+} from "../services/products";
 
 interface CartItem {
   id: number;
   name: string;
   price: number;
+  currency?: ProductCurrency;
   image: string;
   quantity: number;
 }
@@ -15,7 +21,7 @@ interface CartContextType {
   removeItem: (id: number) => void;
   updateQuantity: (id: number, quantity: number) => void;
   clearCart: () => void;
-  total: number;
+  currencyTotals: { currency: ProductCurrency; total: number }[];
   sendToWhatsApp: () => void;
 }
 
@@ -51,16 +57,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clearCart = () => setItems([]);
 
-  const total = items.reduce((sum, i) => sum + i.price * i.quantity, 0);
+  const currencyTotals = getCurrencyTotals(items);
 
   const sendToWhatsApp = () => {
     const lines = items.map(
-      (i) => `• ${i.name} (x${i.quantity}) — $${(i.price * i.quantity).toFixed(2)}`
+      (i) => `• ${i.name} (x${i.quantity}) — ${formatProductPrice(i.price * i.quantity, i.currency)}`
     );
+    const totals = currencyTotals
+      .map(({ currency, total }) => formatProductPrice(total, currency))
+      .join("\n");
     const text = encodeURIComponent(
       `¡Hola! Me interesa consultar por los siguientes productos de GlowSkin1 \n\n` +
       `${lines.join("\n")}\n\n` +
-      ` Total: $${total.toFixed(2)}\n\n` +
+      ` Total por divisa:\n${totals}\n\n` +
       `¿Podrían asesorarme? `
     );
     const url = waPhone
@@ -71,7 +80,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   return (
     <CartContext.Provider
-      value={{ items, addItem, removeItem, updateQuantity, clearCart, total, sendToWhatsApp }}
+      value={{ items, addItem, removeItem, updateQuantity, clearCart, currencyTotals, sendToWhatsApp }}
     >
       {children}
     </CartContext.Provider>

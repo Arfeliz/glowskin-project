@@ -4,6 +4,7 @@ create table if not exists public.products (
   id            bigserial primary key,
   name          text        not null,
   price         numeric     not null,
+  currency      text        not null default 'USD',
   image         text        not null default '',
   alt           text        not null default '',
   category      text        not null default '',

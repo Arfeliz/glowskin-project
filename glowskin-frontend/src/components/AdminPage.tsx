@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Product } from "../services/products";
+import { formatProductPrice, type Product } from "../services/products";
 import {
   loginAdmin,
   createProduct as apiCreateProduct,
@@ -235,7 +235,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
     setProductSaveError("");
     setIsSavingProduct(true);
     const apiCall = isNewProduct
-      ? apiCreateProduct({ name: p.name, price: p.price, image: p.image, images: p.images, alt: p.alt, category: p.category, stock: p.stock, description: p.description, benefitPoints: p.benefitPoints, ingredients: p.ingredients, usageSteps: p.usageSteps }, token)
+      ? apiCreateProduct({ name: p.name, price: p.price, currency: p.currency, image: p.image, images: p.images, alt: p.alt, category: p.category, stock: p.stock, description: p.description, benefitPoints: p.benefitPoints, ingredients: p.ingredients, usageSteps: p.usageSteps }, token)
       : apiUpdateProduct(p.id, p, token);
     apiCall
       .then((saved) => {
@@ -669,7 +669,7 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                       <div className="font-semibold text-sm text-on-surface line-clamp-1">{item.name}</div>
                       <div className="text-xs text-on-surface-variant">{item.category}</div>
                       <div className="flex items-center gap-2 mt-1">
-                        <span className="text-sm font-bold text-primary">${item.price.toFixed(2)}</span>
+                        <span className="text-sm font-bold text-primary">{formatProductPrice(item.price, item.currency)}</span>
                         <span className={`text-[10px] px-2 py-0.5 rounded-full font-medium ${
                           item.stock > 5 ? "bg-green-100 text-green-700"
                           : item.stock > 0 ? "bg-yellow-100 text-yellow-700"

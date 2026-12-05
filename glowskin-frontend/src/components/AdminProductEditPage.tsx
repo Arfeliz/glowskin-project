@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { ApiError } from "../services/api";
-import type { Product } from "../services/products";
+import {
+  PRODUCT_CURRENCIES,
+  formatProductPrice,
+  type Product,
+  type ProductCurrency,
+} from "../services/products";
 import {
   deleteProductImage,
   getProductImages,
@@ -10,6 +15,11 @@ import {
 import { DEFAULT_PRODUCT_BENEFIT_POINTS, DEFAULT_PRODUCT_DESCRIPTION } from "./productContent";
 
 const CATEGORIES = ["Skincare", "Cuidado Corporal", "Aromas y Velas", "Suplementos", "Cuidado Masculino"];
+const CURRENCY_LABELS: Record<ProductCurrency, string> = {
+  USD: "Dólar estadounidense (USD)",
+  EUR: "Euro (EUR)",
+  DOP: "Peso dominicano (RD$)",
+};
 
 export interface AdminProduct extends Product {
   stock: number;
@@ -81,6 +91,7 @@ export default function AdminProductEditPage({
       "Realiza masajes ascendentes hasta su total absorción.",
     ],
     ...product,
+    currency: product.currency ?? "USD",
     image: product.images?.[0] ?? product.image,
     images: isNewProduct ? [] : product.images?.length ? product.images : product.image ? [product.image] : [],
     description: isNewProduct ? "" : product.description ?? DEFAULT_PRODUCT_DESCRIPTION,
@@ -142,6 +153,8 @@ export default function AdminProductEditPage({
   };
 
   const handleImageDelete = async (image: ProductImage) => {
+    const imageName = image.path.split("/").pop() ?? "esta imagen";
+    if (!window.confirm(`¿Deseas borrar permanentemente "${imageName}" de la biblioteca?`)) return;
     setImageError("");
     setImageStatus("");
     setImageBusy(true);
@@ -202,6 +215,9 @@ export default function AdminProductEditPage({
   const productLibraryImages = images.filter((image) => selectedImages.includes(image.url));
 
   const toggleSelectedImage = (url: string) => {
+    if (selectedImages.includes(url) && !window.confirm(`¿Deseas quitar esta imagen de la galería de "${form.name}"?`)) {
+      return;
+    }
     setForm((current) => {
       const selected = current.images?.length ? current.images : current.image ? [current.image] : [];
       const nextImages = selected.includes(url)
@@ -211,6 +227,16 @@ export default function AdminProductEditPage({
     });
     setImageError("");
     setImageStatus("Galería actualizada. Guarda el producto para aplicar el cambio.");
+  };
+
+  const setPrimaryImage = (url: string) => {
+    setForm((current) => {
+      const selected = current.images?.length ? current.images : current.image ? [current.image] : [];
+      const nextImages = [url, ...selected.filter((image) => image !== url)];
+      return { ...current, images: nextImages, image: url };
+    });
+    setImageError("");
+    setImageStatus("Imagen principal actualizada. Guarda el producto para aplicar el cambio.");
   };
 
   return (
@@ -264,7 +290,7 @@ export default function AdminProductEditPage({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <FieldLabel>Precio ($)</FieldLabel>
+              <FieldLabel>Precio</FieldLabel>
               <TextInput
                 type="number"
                 value={form.price ? String(form.price) : ""}
@@ -281,6 +307,24 @@ export default function AdminProductEditPage({
                 placeholder="0"
               />
             </div>
+          </div>
+
+          <div className="space-y-1">
+            <FieldLabel>Divisa</FieldLabel>
+            <select
+              value={form.currency ?? "USD"}
+              onChange={(event) => {
+                const currency = PRODUCT_CURRENCIES.find((item) => item === event.target.value);
+                if (currency) set("currency", currency);
+              }}
+              className="w-full px-4 py-3 rounded-lg border border-outline-variant focus:border-primary text-sm bg-white outline-none transition-colors"
+            >
+              {PRODUCT_CURRENCIES.map((currency) => (
+                <option key={currency} value={currency}>
+                  {CURRENCY_LABELS[currency]} · {formatProductPrice(1, currency)}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div className="space-y-1">
@@ -331,6 +375,21 @@ export default function AdminProductEditPage({
                       </span>
                     )}
                   </button>
+                  {selectedImages.includes(image.url) && (
+                    <button
+                      type="button"
+                      onClick={() => setPrimaryImage(image.url)}
+                      disabled={imageBusy || selectedImages[0] === image.url}
+                      className="absolute bottom-1 right-1 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 text-[10px] font-semibold text-primary shadow disabled:cursor-default"
+                      aria-label={selectedImages[0] === image.url ? "Imagen principal" : "Mostrar imagen primero"}
+                      title={selectedImages[0] === image.url ? "Imagen principal" : "Mostrar imagen primero"}
+                    >
+                      <span className="material-symbols-outlined text-[14px]">
+                        {selectedImages[0] === image.url ? "star" : "star_outline"}
+                      </span>
+                      {selectedImages[0] === image.url ? "Principal" : "Primera"}
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => void handleImageDelete(image)}

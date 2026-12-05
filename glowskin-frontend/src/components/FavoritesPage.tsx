@@ -1,4 +1,4 @@
-import type { Product } from "../services/products";
+import { formatProductPrice, type Product } from "../services/products";
 
 interface FavoritesPageProps {
   products: Product[];
@@ -50,7 +50,7 @@ export default function FavoritesPage({
               <div className="flex min-w-0 flex-1 flex-col justify-between">
                 <button type="button" onClick={() => onSelectProduct(product)} className="text-left">
                   <h3 className="line-clamp-2 font-body-md font-bold text-on-surface">{product.name}</h3>
-                  <p className="mt-1 font-body-md font-bold text-primary">${product.price.toFixed(2)}</p>
+                  <p className="mt-1 font-body-md font-bold text-primary">{formatProductPrice(product.price, product.currency)}</p>
                 </button>
                 <button
                   type="button"
