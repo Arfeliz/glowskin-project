@@ -66,6 +66,8 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
   const [adminProducts, setAdminProducts] = useState<AdminProduct[]>(() =>
     products.map((p, i) => ({ ...p, stock: p.stock ?? STOCK_DEFAULTS[i] ?? 10 }))
   );
+  const [inventorySearch, setInventorySearch] = useState("");
+  const [inventoryCategory, setInventoryCategory] = useState("");
   const [isNewProduct, setIsNewProduct] = useState(false);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [isDeletingProduct, setIsDeletingProduct] = useState(false);
@@ -291,6 +293,13 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
   const lowStock = adminProducts.filter((p) => p.stock <= 3);
   const totalStock = adminProducts.reduce((sum, product) => sum + (product.stock ?? 0), 0);
   const activeCategories = CATEGORIES.filter((category) => adminProducts.some((product) => product.category === category)).length;
+  const inventoryCategories = [...new Set(adminProducts.map((product) => product.category))]
+    .sort((a, b) => a.localeCompare(b, "es"));
+  const normalizedInventorySearch = inventorySearch.trim().toLocaleLowerCase();
+  const filteredProducts = adminProducts.filter((product) =>
+    (!inventoryCategory || product.category === inventoryCategory)
+    && (!normalizedInventorySearch || product.name.toLocaleLowerCase().includes(normalizedInventorySearch))
+  );
 
   return (
     <div className="min-h-screen bg-background">
@@ -594,22 +603,57 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
               </button>
             </div>
 
-            {/* Category chips */}
+            <label className="relative block">
+              <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-on-surface-variant text-[20px]">
+                search
+              </span>
+              <input
+                type="search"
+                value={inventorySearch}
+                onChange={(event) => setInventorySearch(event.target.value)}
+                placeholder="Buscar artículo por nombre"
+                aria-label="Buscar artículo por nombre"
+                className="w-full rounded-xl border border-outline-variant/40 bg-surface-container-lowest py-3 pl-10 pr-4 text-sm text-on-surface outline-none transition-colors focus:border-primary"
+              />
+            </label>
+
+            {/* Category filters */}
             <div className="flex gap-2 flex-wrap">
-              {CATEGORIES.map((cat) => {
+              <button
+                type="button"
+                onClick={() => setInventoryCategory("")}
+                aria-pressed={!inventoryCategory}
+                className={`text-[11px] px-3 py-1 rounded-full font-medium transition-colors ${
+                  !inventoryCategory
+                    ? "bg-primary text-on-primary"
+                    : "bg-secondary-container text-on-secondary-container"
+                }`}
+              >
+                Todas ({adminProducts.length})
+              </button>
+              {inventoryCategories.map((cat) => {
                 const count = adminProducts.filter((p) => p.category === cat).length;
-                if (!count) return null;
                 return (
-                  <span key={cat} className="text-[11px] px-3 py-1 bg-secondary-container text-on-secondary-container rounded-full font-medium">
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setInventoryCategory(cat)}
+                    aria-pressed={inventoryCategory === cat}
+                    className={`text-[11px] px-3 py-1 rounded-full font-medium transition-colors ${
+                      inventoryCategory === cat
+                        ? "bg-primary text-on-primary"
+                        : "bg-secondary-container text-on-secondary-container"
+                    }`}
+                  >
                     {cat} ({count})
-                  </span>
+                  </button>
                 );
               })}
             </div>
 
             {/* Product list */}
             <div className="space-y-2">
-              {adminProducts.map((item) => (
+              {filteredProducts.map((item) => (
                 <div key={item.id} className="bg-surface-container-lowest rounded-xl border border-outline-variant/20 overflow-hidden">
                   <div className="flex items-center gap-3 p-3">
                     <div className="w-14 h-14 bg-secondary-container rounded-lg flex-shrink-0 overflow-hidden">
@@ -692,6 +736,21 @@ export default function AdminPage({ products, onUpdateProducts, onGoToStore }: A
                   <p className="text-on-surface-variant font-body-md">Sin productos. Agrega uno.</p>
                   <button onClick={openAdd} className="mt-4 bg-primary text-on-primary px-6 py-2 rounded-full font-label-md text-label-md active:scale-95 transition-all">
                     Agregar producto
+                  </button>
+                </div>
+              )}
+              {adminProducts.length > 0 && filteredProducts.length === 0 && (
+                <div className="text-center py-12">
+                  <p className="text-on-surface-variant font-body-md">No se encontraron artículos con esos filtros.</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setInventorySearch("");
+                      setInventoryCategory("");
+                    }}
+                    className="mt-3 text-sm text-primary font-semibold underline"
+                  >
+                    Limpiar filtros
                   </button>
                 </div>
               )}
