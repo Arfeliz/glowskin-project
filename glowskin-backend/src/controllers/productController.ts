@@ -42,7 +42,9 @@ function toApi(row: DbProduct): ApiProduct {
     id: row.id,
     name: row.name,
     price: row.price,
-    currency: row.currency ?? "USD",
+    currency: row.currency?.trim().toUpperCase() === "RD"
+      ? "DOP"
+      : row.currency ?? "USD",
     image: row.images?.[0] ?? row.image,
     alt: row.alt,
     category: row.category,
@@ -61,7 +63,9 @@ function toDb(body: Partial<ApiProduct>): Partial<DbProduct> {
   const row: Partial<DbProduct> = {};
   if (body.name        !== undefined) row.name         = body.name;
   if (body.price       !== undefined) row.price        = body.price;
-  if (body.currency    !== undefined) row.currency     = body.currency;
+  if (body.currency    !== undefined) {
+    row.currency = body.currency.trim().toUpperCase() === "RD" ? "DOP" : body.currency;
+  }
   if (body.images !== undefined) {
     const images = Array.isArray(body.images)
       ? body.images.filter((image): image is string => typeof image === "string" && image.trim().length > 0)

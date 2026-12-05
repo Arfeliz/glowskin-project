@@ -20,6 +20,28 @@ export interface Product {
   usageSteps?: string[];
 }
 
+type ApiProduct = Omit<Product, "currency"> & { currency?: string | null };
+
+export function normalizeProductCurrency(currency?: string | null): ProductCurrency {
+  switch (currency?.trim().toUpperCase()) {
+    case undefined:
+    case "":
+    case "USD":
+      return "USD";
+    case "EUR":
+      return "EUR";
+    case "DOP":
+    case "RD":
+      return "DOP";
+    default:
+      throw new Error(`Divisa no válida recibida desde la API: ${currency}`);
+  }
+}
+
+function normalizeApiProduct(product: ApiProduct): Product {
+  return { ...product, currency: normalizeProductCurrency(product.currency) };
+}
+
 export function formatProductPrice(price: number, currency: ProductCurrency = "USD"): string {
   return new Intl.NumberFormat("es-DO", {
     style: "currency",
@@ -39,7 +61,8 @@ export function getCurrencyTotals(
 }
 
 export async function getProducts(): Promise<Product[]> {
-  return apiFetch<Product[]>("/products");
+  const products = await apiFetch<ApiProduct[]>("/products");
+  return products.map(normalizeApiProduct);
 }
 
 export async function loginAdmin(email: string, password: string): Promise<string> {
@@ -52,19 +75,21 @@ export async function loginAdmin(email: string, password: string): Promise<strin
 }
 
 export async function createProduct(product: Omit<Product, "id">, token: string): Promise<Product> {
-  return apiFetch<Product>("/products", {
+  const created = await apiFetch<ApiProduct>("/products", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(product),
   });
+  return normalizeApiProduct(created);
 }
 
 export async function updateProduct(id: number, product: Partial<Product>, token: string): Promise<Product> {
-  return apiFetch<Product>(`/products/${id}`, {
+  const updated = await apiFetch<ApiProduct>(`/products/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     body: JSON.stringify(product),
   });
+  return normalizeApiProduct(updated);
 }
 
 export async function deleteProduct(id: number, token: string): Promise<void> {
