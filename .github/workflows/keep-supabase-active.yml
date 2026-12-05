@@ -11,6 +11,7 @@ jobs:
   ping-supabase:
     name: Query Supabase through the API
     runs-on: ubuntu-latest
+    environment: github-pages
     steps:
       - name: Request config from the backend
         env:
